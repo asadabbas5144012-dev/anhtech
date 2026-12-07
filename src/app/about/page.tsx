@@ -109,11 +109,11 @@ export default function AboutPage() {
                   src={founderPhoto}
                   alt={founderName ? `${founderName}, ${siteConfig.founder.role} of ANH Tech` : `${siteConfig.founder.role} of ANH Tech`}
                   width={900}
-                  height={1050}
+                  height={1198}
                   sizes="(min-width: 1024px) 40vw, 90vw"
                   className="h-auto w-full"
                 />
-                <figcaption className="absolute inset-x-4 bottom-4 flex items-center justify-between gap-3 rounded-2xl border border-white/40 bg-paper/95 px-5 py-4">
+                <figcaption className="absolute inset-x-4 bottom-4 flex items-center justify-between gap-3 rounded-2xl border border-white/40 bg-paper px-5 py-4 shadow-[0_8px_24px_-12px_rgb(23_25_24/0.25)]">
                   <div>
                     <p className="font-display text-lg font-bold leading-tight tracking-[-0.02em]">{founderName ?? "ANH Tech"}</p>
                     <p className="text-[0.85rem] text-ink-soft">{siteConfig.founder.role}</p>
@@ -193,7 +193,7 @@ export default function AboutPage() {
                 sizes="(min-width: 1024px) 40vw, 90vw"
                 className="h-auto w-full"
               />
-              <figcaption className="absolute inset-x-4 bottom-4 flex items-center justify-between gap-3 rounded-2xl border border-white/40 bg-paper/95 px-5 py-4">
+              <figcaption className="absolute inset-x-4 bottom-4 flex items-center justify-between gap-3 rounded-2xl border border-white/40 bg-paper px-5 py-4 shadow-[0_8px_24px_-12px_rgb(23_25_24/0.25)]">
                 <div>
                   <p className="font-display text-lg font-bold leading-tight tracking-[-0.02em]">{coFounder.name}</p>
                   <p className="text-[0.85rem] text-ink-soft">{coFounder.role}</p>
