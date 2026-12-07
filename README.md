@@ -71,9 +71,12 @@ The original PNG screenshots and the original founder photo are kept in `design-
 | Variable | Scope | Purpose |
 | --- | --- | --- |
 | `NEXT_PUBLIC_SITE_URL` | public | Canonical origin, e.g. `https://yourdomain.com` (no trailing slash). Set it once you have a custom domain. **On Vercel production deployments it's detected automatically** (e.g. `https://anhtech.vercel.app`); preview deployments and local builds without it serve `noindex`, so they never appear in search results. |
-| `RESEND_API_KEY` | server only | API key for [Resend](https://resend.com) email delivery |
 | `CONTACT_TO_EMAIL` | server only | Inbox(es) that receive inquiries (comma-separated allowed) |
-| `CONTACT_FROM_EMAIL` | server only | Verified sender, e.g. `ANH Tech <noreply@yourdomain.com>` |
+| `SMTP_USER` | server only | Account that sends the inquiry emails, e.g. a Gmail address |
+| `SMTP_PASS` | server only | That account's **App Password** (not its normal password) |
+| `SMTP_HOST` / `SMTP_PORT` | server only | Optional; default `smtp.gmail.com` / `465` |
+| `RESEND_API_KEY` | server only | Alternative provider: [Resend](https://resend.com) API key (used only if SMTP isn't set) |
+| `CONTACT_FROM_EMAIL` | server only | Resend only: verified sender, e.g. `ANH Tech <hello@yourdomain.com>` |
 
 Never prefix secrets with `NEXT_PUBLIC_`. Nothing secret lives in frontend code.
 
@@ -82,16 +85,21 @@ Never prefix secrets with `NEXT_PUBLIC_`. Nothing secret lives in frontend code.
 
 - Shared client/server validation (`src/lib/inquiry.ts`)
 - Spam protection: honeypot field, minimum fill time, per-IP rate limit (5 per 10 min, per server instance; use a shared store such as Upstash Redis or a WAF rule for multi-instance hosting)
-- Emails are HTML-escaped; `reply_to` is set to the sender
+- Delivery: `src/lib/inquiry-email.ts`, using Gmail/SMTP first, then Resend, whichever is configured
+- Emails are HTML-escaped, line breaks are stripped from header values, and **Reply-To is the visitor**, so pressing Reply in Gmail answers them directly. The email has one-click Reply / WhatsApp / website buttons.
 - **If email delivery isn't configured (or fails), the API returns an error and the form offers "Send by email instead" / "Send on WhatsApp instead" buttons, prefilled with everything the visitor typed. It never fakes success.**
 
-**Enable direct delivery to anh.techofficial@gmail.com (about 5 minutes):**
-1. Create a free account at [resend.com](https://resend.com) **using anh.techofficial@gmail.com**.
-2. Create an API key and paste it into `.env.local` as `RESEND_API_KEY=` (the other two values are already set).
-3. Restart the server. Until you own a domain, the sender `onboarding@resend.dev` can only deliver to the email your Resend account uses, which is exactly your inbox.
-4. After buying a domain, verify it in Resend and change `CONTACT_FROM_EMAIL` to e.g. `ANH Tech <hello@yourdomain.com>`.
+**Enable direct delivery with Gmail (about 5 minutes, free, no domain needed):**
+1. Sign in to the Google account that will **send** the emails (set as `SMTP_USER`).
+2. Turn on **2-Step Verification**: https://myaccount.google.com/security
+3. Create an **App Password**: https://myaccount.google.com/apppasswords (name it e.g. "ANH Tech website") and copy the 16-character password.
+4. Local: paste it into `.env.local` as `SMTP_PASS=`, then restart the server.
+5. Vercel: Project → Settings → Environment Variables → add `CONTACT_TO_EMAIL`, `SMTP_USER` and `SMTP_PASS` (Production), then redeploy.
+6. Submit a test inquiry on the live site and check the inbox (and Spam the first time).
 
-To switch provider (Postmark, SendGrid, SMTP…), replace the `fetch` call in the route; nothing else changes.
+Gmail allows roughly 500 sends a day, far more than a contact form needs. If the App Password is ever revoked or the Google password changes, create a new App Password and update `SMTP_PASS`.
+
+Later, with your own domain, you can switch to Resend (better deliverability, branded sender): set `RESEND_API_KEY` and `CONTACT_FROM_EMAIL`, and remove `SMTP_USER`/`SMTP_PASS`.
 
 ---
 
@@ -110,7 +118,7 @@ To switch provider (Postmark, SendGrid, SMTP…), replace the `fetch` call in th
 
 - [ ] Decide the domain → set `NEXT_PUBLIC_SITE_URL`
 - [ ] Add real email / WhatsApp / phone / social links in `src/config/site.ts`
-- [ ] Configure Resend (verify the sending domain) and set the three server env vars; send a test inquiry
+- [ ] Set `CONTACT_TO_EMAIL`, `SMTP_USER` and `SMTP_PASS` (Gmail App Password) in Vercel; send a test inquiry
 - [ ] Review the technology list and remove anything not offered
 - [ ] Replace or extend concept projects with real work (with client permission)
 - [ ] Optionally add the founder's name

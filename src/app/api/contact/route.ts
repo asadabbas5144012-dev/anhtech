@@ -1,17 +1,15 @@
 import { NextResponse } from "next/server";
-import { normalizeInquiry, validateInquiry, type Inquiry } from "@/lib/inquiry";
-import { siteConfig } from "@/config/site";
+import { normalizeInquiry, validateInquiry } from "@/lib/inquiry";
+import { deliverInquiry } from "@/lib/inquiry-email";
 
 /**
- * POST /api/contact — receives project inquiries and delivers them by email
- * through Resend (https://resend.com) using server-only environment variables:
+ * POST /api/contact — validates a project inquiry (honeypot, minimum fill
+ * time, rate limit, field rules) and emails it to the company inbox via
+ * deliverInquiry() (Gmail/SMTP or Resend; see src/lib/inquiry-email.ts).
  *
- *   RESEND_API_KEY      API key (never exposed to the browser)
- *   CONTACT_TO_EMAIL    inbox that receives inquiries
- *   CONTACT_FROM_EMAIL  verified sender, e.g. "ANH Tech <noreply@yourdomain.com>"
- *
- * If these are missing, the route responds 503 and the form shows an honest
- * error. It never pretends a message was sent.
+ * If delivery isn't configured or fails, it responds with an error and the
+ * form offers prefilled email/WhatsApp alternatives. It never pretends a
+ * message was sent.
  */
 
 export const runtime = "nodejs";
@@ -31,35 +29,6 @@ function rateLimited(ip: string) {
   hits.set(ip, recent);
   if (hits.size > 5000) hits.clear();
   return recent.length > RATE_LIMIT;
-}
-
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
-function formatEmail(d: Inquiry) {
-  const rows: [string, string][] = [
-    ["Name", d.name],
-    ["Email", d.email],
-    ["Service", d.service],
-    ["Company", d.company],
-    ["Phone / WhatsApp", d.phone],
-    ["Country", d.country],
-    ["Budget (USD equiv.)", d.budget],
-    ["Preferred currency", d.currency],
-    ["Timeline", d.timeline],
-    ["Website", d.website],
-  ].filter(([, v]) => Boolean(v)) as [string, string][];
-
-  const text = `${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nProject description:\n${d.message}`;
-  const html = `
-    <div style="font-family:Arial,sans-serif;color:#171918;max-width:640px">
-      <h2 style="margin:0 0 16px">New project inquiry</h2>
-      <table cellpadding="6" style="border-collapse:collapse">
-        ${rows.map(([k, v]) => `<tr><td style="color:#737873;vertical-align:top">${esc(k)}</td><td><strong>${esc(v)}</strong></td></tr>`).join("")}
-      </table>
-      <h3 style="margin:24px 0 8px">Project description</h3>
-      <p style="white-space:pre-wrap;line-height:1.6">${esc(d.message)}</p>
-    </div>`;
-  return { text, html };
 }
 
 export async function POST(req: Request) {
@@ -91,39 +60,17 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, message: "Please correct the highlighted fields.", errors }, { status: 422 });
   }
 
-  const { RESEND_API_KEY, CONTACT_TO_EMAIL, CONTACT_FROM_EMAIL } = process.env;
-  if (!RESEND_API_KEY || !CONTACT_TO_EMAIL || !CONTACT_FROM_EMAIL) {
-    console.error("[contact] Email delivery is not configured (RESEND_API_KEY / CONTACT_TO_EMAIL / CONTACT_FROM_EMAIL).");
+  const result = await deliverInquiry(data);
+  if (!result.ok && result.reason === "not_configured") {
+    console.error("[contact] Email delivery is not configured. Set CONTACT_TO_EMAIL plus SMTP_USER/SMTP_PASS (or RESEND_API_KEY/CONTACT_FROM_EMAIL).");
     return NextResponse.json(
       { ok: false, code: "not_configured", message: "Our form can't deliver messages right now. Please send your inquiry with one of the options below; your details are already filled in." },
       { status: 503 },
     );
   }
-
-  const { text, html } = formatEmail(data);
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        from: CONTACT_FROM_EMAIL,
-        to: CONTACT_TO_EMAIL.split(",").map((s) => s.trim()),
-        reply_to: data.email,
-        subject: `New inquiry: ${data.service} from ${data.name}`.slice(0, 180),
-        text,
-        html,
-        tags: [{ name: "source", value: "website" }],
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) {
-      console.error("[contact] Provider error", res.status, await res.text().catch(() => ""));
-      throw new Error(`Provider responded ${res.status}`);
-    }
-  } catch (err) {
-    console.error("[contact] Delivery failed", err);
+  if (!result.ok) {
     return NextResponse.json(
-      { ok: false, message: `We couldn't send your message right now. Please try again shortly or reach ${siteConfig.name} directly.` },
+      { ok: false, message: `We couldn't send your message right now. Please use one of the options below; your details are already filled in.` },
       { status: 502 },
     );
   }
